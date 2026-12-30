@@ -1,22 +1,21 @@
 {
-  "name": "landstrip-monorepo",
+  "name": "landstrip-node",
   "version": "0.28.0",
   "private": true,
-  "description": "Landstrip CLI, Node.js API and extensions for Pi and OpenCode",
-  "homepage": "https://github.com/landstrip/landstrip#readme",
+  "description": "Landstrip npm launcher, platform packages and Node.js API",
+  "homepage": "https://github.com/landstrip/landstrip-node#readme",
   "bugs": {
-    "url": "https://github.com/landstrip/landstrip/issues"
+    "url": "https://github.com/landstrip/landstrip-node/issues"
   },
   "license": "Apache-2.0 AND LGPL-2.1-or-later",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/landstrip/landstrip.git"
+    "url": "git+https://github.com/landstrip/landstrip-node.git"
   },
   "workspaces": [
     "packages/*"
   ],
   "scripts": {
-    "ci:extensions": "bash scripts/test-extensions.sh",
-    "ci:extensions:local": "bash scripts/test-extensions.sh --local-root"
+    "pack:local": "node scripts/pack-local.mjs"
   }
 }

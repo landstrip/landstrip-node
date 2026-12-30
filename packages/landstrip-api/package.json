@@ -2,14 +2,15 @@
   "name": "@landstrip/landstrip-api",
   "version": "0.28.0",
   "description": "Node.js client and TypeScript declarations for Landstrip",
-  "homepage": "https://github.com/landstrip/landstrip#readme",
+  "homepage": "https://github.com/landstrip/landstrip-node#readme",
   "bugs": {
-    "url": "https://github.com/landstrip/landstrip/issues"
+    "url": "https://github.com/landstrip/landstrip-node/issues"
   },
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/landstrip/landstrip.git"
+    "url": "git+https://github.com/landstrip/landstrip-node.git",
+    "directory": "packages/landstrip-api"
   },
   "files": [
     "lib",

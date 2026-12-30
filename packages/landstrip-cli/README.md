@@ -83,7 +83,5 @@ The launcher uses [Apache-2.0][launcher license] and the native executable uses
 [service options]: https://landstrip.github.io/landstrip.1.html#Service_options
 [listener examples]: https://landstrip.github.io/landstrip.1.html#EXAMPLES
 [Varlink service]: https://landstrip.github.io/landstrip.1.html#Varlink_service
-[launcher license]:
-  https://github.com/landstrip/landstrip/blob/main/packages/landstrip-cli/LICENSE
-[native license]:
-  https://github.com/landstrip/landstrip/blob/main/packages/landstrip/LICENSE
+[launcher license]: LICENSE
+[native license]: https://github.com/landstrip/landstrip/blob/main/LICENSE

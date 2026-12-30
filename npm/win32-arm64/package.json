@@ -2,11 +2,12 @@
   "name": "@landstrip/landstrip-win32-arm64",
   "version": "0.28.0",
   "description": "Windows arm64 binary for landstrip",
-  "homepage": "https://github.com/landstrip/landstrip#readme",
+  "homepage": "https://github.com/landstrip/landstrip-node#readme",
   "license": "LGPL-2.1-or-later",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/landstrip/landstrip.git"
+    "url": "git+https://github.com/landstrip/landstrip-node.git",
+    "directory": "npm/win32-arm64"
   },
   "files": [
     "bin/landstrip.exe"

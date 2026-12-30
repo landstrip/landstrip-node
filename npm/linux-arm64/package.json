@@ -2,11 +2,12 @@
   "name": "@landstrip/landstrip-linux-arm64",
   "version": "0.28.0",
   "description": "Linux arm64 binary for landstrip",
-  "homepage": "https://github.com/landstrip/landstrip#readme",
+  "homepage": "https://github.com/landstrip/landstrip-node#readme",
   "license": "LGPL-2.1-or-later",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/landstrip/landstrip.git"
+    "url": "git+https://github.com/landstrip/landstrip-node.git",
+    "directory": "npm/linux-arm64"
   },
   "files": [
     "bin/landstrip"
