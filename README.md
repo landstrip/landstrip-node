@@ -10,8 +10,9 @@ are in `npm/`.
 
 ## Pack a native build
 
-Use Node.js, npm, `file` and `tar`. Supply the artifact directory from
-[Landstrip], its full Git commit ID and a new output directory. For example:
+Build the [native packages] first. With Node.js, npm, `file` and `tar`
+installed, pass `pack:local` the artifact directory, the build's full Git
+commit ID and a new output directory:
 
 ```sh
 native="$HOME/src/landstrip"
@@ -27,7 +28,8 @@ trusted source; the receipts alone do not authenticate the producer.
 The command writes the launcher, API and selected platform tarballs together.
 It does not build Rust, change the lockfile or publish packages.
 
-[Landstrip]: https://github.com/landstrip/landstrip
+[native packages]:
+  https://github.com/landstrip/landstrip/blob/main/docs/build.md#native-packages
 
 ## Licenses
 
