@@ -15,7 +15,7 @@ const { connect, isIP } = require('node:net');
 const { pipeline } = require('node:stream');
 const { connect: connectTls } = require('node:tls');
 
-const { canonicalizeHost, domainMatchesPattern } = require('./shared');
+const { canonicalizeHost, domainMatchesPattern, isRecord } = require('./shared');
 
 function parseProxyPort(value, defaultPort) {
   const rawPort = value ?? String(defaultPort);
@@ -80,7 +80,7 @@ function normalizeMethodAllowlist(methods, label) {
 
 function normalizeInjectedHeaders(headers, label) {
   if (headers === undefined) return [];
-  if (!headers || typeof headers !== 'object' || Array.isArray(headers)) {
+  if (!isRecord(headers)) {
     throw new TypeError(`${label} must be an object`);
   }
   const entries = [];
@@ -103,16 +103,12 @@ function normalizeInjectedHeaders(headers, label) {
 
 function normalizeTokenReplacements(replaceTokens, label) {
   if (replaceTokens === undefined) return new Map();
-  if (!replaceTokens || typeof replaceTokens !== 'object' || Array.isArray(replaceTokens)) {
+  if (!isRecord(replaceTokens)) {
     throw new TypeError(`${label} must be an object`);
   }
   const map = new Map();
   for (const [placeholder, secret] of Object.entries(replaceTokens)) {
-    if (
-      typeof placeholder !== 'string' ||
-      placeholder.length === 0 ||
-      /[\r\n\u0000]/.test(placeholder)
-    ) {
+    if (placeholder.length === 0 || /[\r\n\u0000]/.test(placeholder)) {
       throw new TypeError(`${label} placeholder must be a non-empty single-line string`);
     }
     if (typeof secret !== 'string' || /[\r\n\u0000]/.test(secret)) {
@@ -146,7 +142,7 @@ function normalizeHeaderRules(headerRules) {
     throw new TypeError('headerRules must be an array');
   }
   return headerRules.map((rule, index) => {
-    if (!rule || typeof rule !== 'object' || Array.isArray(rule)) {
+    if (!isRecord(rule)) {
       throw new TypeError(`headerRules[${index}] must be an object`);
     }
     return {
@@ -177,7 +173,7 @@ function normalizeGatewayPrefix(rawPrefix) {
 
 function normalizeUpstreams(upstreams) {
   if (upstreams === undefined) return [];
-  if (!upstreams || typeof upstreams !== 'object' || Array.isArray(upstreams)) {
+  if (!isRecord(upstreams)) {
     throw new TypeError('upstreams must be an object');
   }
   const routes = [];
@@ -188,7 +184,7 @@ function normalizeUpstreams(upstreams) {
       throw new TypeError(`Duplicate upstream gateway prefix: ${prefix}`);
     }
     seenPrefixes.add(prefix);
-    if (!config || typeof config !== 'object' || Array.isArray(config)) {
+    if (!isRecord(config)) {
       throw new TypeError(`upstreams["${rawPrefix}"] must be an object`);
     }
     if (typeof config.target !== 'string') {
