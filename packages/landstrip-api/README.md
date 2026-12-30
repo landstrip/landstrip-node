@@ -86,36 +86,34 @@ const job = await startJob({
 console.log(await waitJob(job.id));
 ```
 
-`runJob()` takes CLI arguments starting with `run` and returns a handle with
-`id` and `child` (for streams and events). `run.get()` reads the current record.
-`run.get()` and `run.stop()` use the launcher environment.
+`runJob()` takes CLI arguments starting with `run`. Use `run.id` for the job
+ID, `run.child` for streams and events, and `run.get()` for the current record.
+`env` applies to the launcher and its `get`, `wait` and `stop` requests.
 
 `await run.stop()` has five seconds to request a stop (including retries) and
-confirm that the launcher exited. If the deadline expires, it rejects without
-killing the launcher. Concurrent calls share one attempt. You can retry after
-failure or call again after exit.
+confirm launcher exit. On timeout it rejects without killing the launcher.
+Concurrent calls share one attempt. Call again after failure or exit.
 
 With the default `{ mode: 'parent' }`, the job stops when Node exits. Set the
 owner to `{ mode: 'detached' }` to keep it running or `{ mode: 'pid', pid }` to
 track another process.
 
-On Linux, set `payloadEnv` in `runJob()` to replace a native or `container`
-command's environment. Use an absolute command path and pass `payloadEnv: {}`
-for an empty environment. Landstrip reads the values from a separate descriptor
-and closes it before launch. `env` still sets the launcher and job-control
-environment.
+On Linux, `runJob()` accepts `payloadEnv` to replace only the native or
+`container` command's environment. Use an absolute command path and pass
+`payloadEnv: {}` for an empty environment. Landstrip reads the values from a
+separate descriptor and closes it before launch.
 
 `startJob(request, context)` accepts a [Jobs.Start request][Jobs] and returns a
 promise for the job record. Only `startJob()` accepts `launch.execution.output`.
 Background jobs are detached by default. To attach one to Node, set
 `launch.supervision.owner` to `{ mode: 'pid', pid: process.pid }`.
 
-Manage jobs by ID with `getJob(id)`, `waitJob(id, timeoutMs)` and `stopJob(id)`.
+`getJob(id)` reads a job record. `stopJob(id)` requests cancellation.
 `listJobs()` returns running jobs only, oldest first.
 
-`waitJob()` and `run.wait()` return a terminal record. Omit the limit to wait
-indefinitely or pass a nonnegative integer in milliseconds (zero to check now).
-A wait timeout rejects the promise without stopping the job.
+`waitJob(id, timeoutMs)` and `run.wait(timeoutMs)` return a terminal record.
+Set a nonnegative millisecond limit (zero to check now) or omit it to wait
+indefinitely. A wait timeout rejects the promise without stopping the job.
 
 `exitCode` is absent for `running`, optional for `failed` and required for
 `exited`, `stopped` and `timedOut`. Check `state` to distinguish a stop (143) or
