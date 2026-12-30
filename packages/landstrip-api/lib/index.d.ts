@@ -189,10 +189,7 @@ export interface SandboxWindowsConfig {
   shields: ShieldSelection<'windows'>;
   appContainerMode: LandstripWindowsAppContainerMode;
   allowLoopback: boolean;
-  /**
-   * Accept the additive grants the restricted-user shield applies on top of
-   * the sandbox account's own rights.
-   */
+  /** See {@link LandstripWindowsPolicy.allowAdditiveGrants}. */
   allowAdditiveGrants?: boolean;
 }
 
