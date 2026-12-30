@@ -8,7 +8,7 @@ import {
   renameSync, rmSync, writeFileSync,
 } from 'node:fs';
 import { createRequire } from 'node:module';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { packageName } from '../packages/landstrip-cli/lib/index.js';
 
 const [artifacts, commit, output, ...platforms] = process.argv.slice(2);
@@ -25,7 +25,7 @@ if (api.dependencies[cli.name] !== version) {
   throw new Error(`${api.name} does not depend on ${cli.name}@${version}`);
 }
 
-const stage = mkdtempSync(resolve('.pack-'));
+const stage = mkdtempSync(resolve(dirname(output), '.pack-'));
 try {
   const packed = join(stage, 'tarballs');
   mkdirSync(packed);
