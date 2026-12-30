@@ -1,9 +1,12 @@
 # Landstrip for Node.js
 
-This repository contains the [npm launcher](packages/landstrip-cli/README.md),
-the [Node.js API](packages/landstrip-api/README.md) and the platform package
-manifests in `npm/`. Run `npm ci --ignore-scripts` to develop against the
-published native package for your host.
+Use the [npm launcher](packages/landstrip-cli/README.md) to run the native CLI
+or the [Node.js API](packages/landstrip-api/README.md) to run commands from
+JavaScript. Both require Node.js 18 or later.
+
+For development, run `npm ci --ignore-scripts` from the repository root to
+install the published native package for your host. Platform package manifests
+are in `npm/`.
 
 ## Pack a native build
 
