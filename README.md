@@ -10,9 +10,9 @@ are in `npm/`.
 
 ## Pack a native build
 
-Build the [native packages] first. With Node.js, npm, `file` and `tar`
-installed, pass `pack:local` the artifact directory, the build's full Git
-commit ID and a new output directory:
+Build the [native packages] first. Packing requires Node.js, npm, `file` and
+`tar`. Pass `pack:local` the artifact directory, the build's full Git commit ID
+and a new output directory:
 
 ```sh
 native="$HOME/src/landstrip"
@@ -33,17 +33,16 @@ It does not build Rust, change the lockfile or publish packages.
 
 ## Publish
 
-Configure npm trusted publishing for `landstrip/landstrip-node` and
-`publish-npm.yml`. No local npm login is required. Follow the [Orgwide guide] to
-prepare the release and push the signed tag.
+Follow the [Orgwide guide] for npm trusted publishing, signed tags and retries.
+Use `publish-npm.yml` in `landstrip/landstrip-node`.
 
 Run `make publish-check VERSION=X.Y.Z` to check existing uploads and verify the
 tarballs and SHA-256 receipts in `.git/releases/X.Y.Z/`. Set `ASSETS` to use
 another directory.
 
 `make publish VERSION=X.Y.Z` verifies the tag on GitHub and stages a draft. The
-tagged workflow publishes with npm provenance. Retry with the same files. A
-checksum or provenance mismatch stops publication.
+tagged workflow publishes with npm provenance. Checksum or provenance mismatches
+stop publication.
 
 [Orgwide guide]: https://github.com/landstrip/orgwide/blob/main/landstrip.md
 
