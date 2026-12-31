@@ -2,7 +2,6 @@
 
 import type {
   ProbeReport,
-  FeatureCapabilities,
   LandstripDarwinPolicy,
   LandstripFilesystemPolicy,
   LandstripNetworkPolicy,
@@ -10,25 +9,12 @@ import type {
   LandstripPolicy,
   Launch,
   LandstripWindowsPolicy,
-  Shields,
   ShieldSelection,
   SandboxConfig,
   SandboxConfigFile,
-  SandboxConfigOverrides,
-  SandboxDarwinConfig,
-  SandboxDarwinConfigFile,
-  SandboxFilesystemConfig,
-  SandboxFilesystemConfigFile,
-  SandboxLinuxConfig,
-  SandboxLinuxConfigFile,
   SandboxNetworkConfig,
   SandboxNetworkConfigFile,
   SandboxPlatform,
-  SandboxShellConfig,
-  SandboxShellConfigFile,
-  SandboxWindowsConfig,
-  SandboxWindowsConfigFile,
-  ShellReadAccess,
 } from './index.js';
 import type { ProxyPortRange } from './proxy.js';
 
@@ -85,7 +71,7 @@ export type {
   SandboxWindowsConfig,
   SandboxWindowsConfigFile,
   ShellReadAccess,
-};
+} from './index.js';
 
 export function isRecord(value: unknown): value is Record<string, unknown>;
 
