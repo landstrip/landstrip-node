@@ -52,15 +52,14 @@ to disable shields. Pass each selected shield in its own `--shield` option.
 - `windows.shields` defaults to `["appcontainer"]`. For `["restricted-user"]`,
   see [Windows setup]. Grant read access to the executable and its dependencies.
 
-`buildLandstripPolicy()` sets access rules. Set [resource limits] separately in
-the launch object.
+`buildLandstripPolicy()` sets access rules, not [resource limits].
 
 ## Manage jobs
 
-[`/jobs`](lib/jobs.d.ts) provides `runJob()` for foreground commands and
-`startJob()` for background jobs. Both accept a `Launch` object with [execution,
-supervision and resource settings][launch settings]. The client converts memory
-sizes such as `'2G'` to a safe integer byte count.
+[`/jobs`](lib/jobs.d.ts) supports foreground (`runJob()`) and background
+(`startJob()`) jobs. Both take a [`Launch` object][launch settings] for
+execution, supervision and resource limits. The client converts memory sizes
+such as `'2G'` to a safe integer byte count.
 
 ```js
 import { once } from 'node:events';
@@ -94,9 +93,11 @@ ID, `run.child` for streams and events, and `run.get()` for the current record.
 confirm launcher exit. On timeout it rejects without killing the launcher.
 Concurrent calls share one attempt. Call again after failure or exit.
 
-With the default `{ mode: 'parent' }`, the job stops when Node exits. Set the
-owner to `{ mode: 'detached' }` to keep it running or `{ mode: 'pid', pid }` to
-track another process.
+Set `launch.supervision.owner` to `{ mode: 'pid', pid }` to track a process.
+By default, `runJob()` tracks Node (`{ mode: 'parent' }`) and stops when Node
+exits. Use `{ mode: 'detached' }` to keep it running. `startJob()` defaults to
+detached. To attach a background job to Node, use
+`{ mode: 'pid', pid: process.pid }`.
 
 On Linux, `runJob()` accepts `payloadEnv` to replace only the native or
 `container` command's environment. Use an absolute command path and pass
@@ -105,8 +106,6 @@ separate descriptor and closes it before launch.
 
 `startJob(request, context)` accepts a [Jobs.Start request][Jobs] and returns a
 promise for the job record. Only `startJob()` accepts `launch.execution.output`.
-Background jobs are detached by default. To attach one to Node, set
-`launch.supervision.owner` to `{ mode: 'pid', pid: process.pid }`.
 
 `getJob(id)` reads a job record. `stopJob(id)` requests cancellation.
 `listJobs()` returns running jobs only, oldest first.
@@ -121,11 +120,10 @@ timeout (124) from a program returning the same code.
 
 ### Jobs transport
 
-Each Jobs request starts `landstrip serve --stdio` by default. In the final
-`context` argument, set `cwd`, `env`, `uid` and `gid` for that process or use
-`endpoint` alone to connect to a running service (`'unix:/absolute/path'` on
-Unix, `'pipe:NAME'` on Windows). The client never falls back to a subprocess.
-See [service options] for launch path resolution.
+Each Jobs request starts `landstrip serve --stdio` by default. Set `cwd`, `env`,
+`uid` and `gid` in the final `context` argument, or pass only `endpoint`
+(`'unix:/absolute/path'` on Unix, `'pipe:NAME'` on Windows) to use a running
+service without subprocess fallback. See [service options] for path resolution.
 
 Reuse `context` to reach the same registry. For example, pass
 `{ endpoint: 'unix:/run/user/1000/landstrip.sock' }` to both
@@ -149,10 +147,9 @@ const result = await probeHostReadiness(sandboxShields({}));
 if (result.status !== 'ready') console.error(result.status, result.reason);
 ```
 
-The default stdio probe includes `binary` once it resolves the executable. As
-with [Jobs](#jobs-transport), `{ endpoint }` uses a running service without
-binary lookup. Pass `signal` to cancel. Both transports limit probes to 10
-seconds and replies to 64 KiB including the final NUL.
+The default stdio probe includes `binary` once resolved.
+[`{ endpoint }`](#jobs-transport) skips binary lookup. Both limit probes to 10
+seconds and replies to 64 KiB including the final NUL. Pass `signal` to cancel.
 
 - `ready`: the host can run the selection.
 - `unavailable`: the probe completed with `ok: false`. `reason` gives the error.
@@ -190,9 +187,9 @@ Set up a [`/monitor`] transport before launching
   connected socket or `undefined` if the listener closed first. Close the
   listener with `pipe.close()` and destroy the accepted socket separately.
 
-Call `attachMonitor(socket, handlers)` on the connected socket before any I/O.
-It handles the [monitor protocol]. `onReport` receives reports and sandbox
-failures as they arrive, even while a question is pending.
+Call [`attachMonitor(socket, handlers)`][monitor protocol] on the connected
+socket before any I/O. `onReport` receives reports and sandbox failures as they
+arrive, even while a question is pending.
 
 Return `'allow'` or `'deny'` from `onQuestion(question, signal)`. Without a
 handler, the session denies all questions. Landstrip reuses each decision for
