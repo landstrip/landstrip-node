@@ -41,8 +41,8 @@ try {
 }
 ```
 
-`sandboxShields()` reads the ordered list for the current host. Set it to `[]`
-to disable shields. Pass each selected shield in its own `--shield` option.
+`sandboxShields()` reads the host's ordered shield list. Set it to `[]` to
+disable shields. Pass one `--shield` per selection.
 
 - `linux.shields` defaults to `["container"]`. Linux also accepts `machine` or
   both shields in either order.
@@ -93,11 +93,10 @@ ID, `run.child` for streams and events, and `run.get()` for the current record.
 confirm launcher exit. On timeout it rejects without killing the launcher.
 Concurrent calls share one attempt. Call again after failure or exit.
 
-Set `launch.supervision.owner` to `{ mode: 'pid', pid }` to track a process.
-By default, `runJob()` tracks Node (`{ mode: 'parent' }`) and stops when Node
-exits. Use `{ mode: 'detached' }` to keep it running. `startJob()` defaults to
-detached. To attach a background job to Node, use
-`{ mode: 'pid', pid: process.pid }`.
+By default, `runJob()` stops when Node exits (`{ mode: 'parent' }`). To keep
+it running, set `launch.supervision.owner` to `{ mode: 'detached' }`, the
+`startJob()` default. Use `{ mode: 'pid', pid }` to track a process, such as
+`{ mode: 'pid', pid: process.pid }` to tie a background job to Node.
 
 On Linux, `runJob()` accepts `payloadEnv` to replace only the native or
 `container` command's environment. Use an absolute command path and pass
