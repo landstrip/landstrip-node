@@ -1,6 +1,6 @@
 {
   "name": "landstrip-node",
-  "version": "0.28.5",
+  "version": "0.28.6",
   "private": true,
   "description": "Landstrip npm launcher, platform packages and Node.js API",
   "homepage": "https://github.com/landstrip/landstrip-node#readme",
