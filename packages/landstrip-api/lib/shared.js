@@ -5,7 +5,6 @@ const {
   chmodSync,
   closeSync,
   constants,
-  existsSync,
   fstatSync,
   lstatSync,
   mkdirSync,
@@ -1025,12 +1024,12 @@ function parseSandboxConfig(value, onUnknownField) {
 
 const MAX_SANDBOX_CONFIG_BYTES = 1024 * 1024;
 function readSandboxConfigFile(filePath, onUnknownField) {
-  const raw = existsSync(filePath)
+  const raw = lstatSync(filePath, { throwIfNoEntry: false })
     ? readRegularJsonFile(filePath, {
         label: 'Sandbox config',
         maxBytes: MAX_SANDBOX_CONFIG_BYTES,
         limitLabel: '1 MiB',
-        decode: (bytes) => bytes.toString('utf8'),
+        decode: (bytes) => new TextDecoder('utf-8', { fatal: true }).decode(bytes),
       })
     : {};
   return { raw, config: parseSandboxConfig(raw, onUnknownField) };
