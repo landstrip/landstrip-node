@@ -163,9 +163,10 @@ throws `VarlinkError` for a named error.
 
 For `doctor` or `Diagnostics.Probe`, `parseProbeReply()` returns a flat
 [`ProbeReport`] with `ok`, `platform`, the ordered `shields` list, and platform
-(`supported`) and host (`available`) capabilities. Only Linux includes
-`placement` (resource tier and cgroup controllers). Only `ok: false` includes
-`error`.
+(`supported`) and host (`available`) capabilities. Successful Linux probes
+include `placement` (the `systemd` or `cgroup` tier and cgroup controllers).
+Failed Linux probes may omit `placement` if no tier is available. Other
+platforms never report `placement`. Only `ok: false` includes `error`.
 
 On Windows, `await restrictedUserProxyPortRange(signal)` from [`/shared`] calls
 `Windows.Status` over standard I/O. It returns `{ low, high }` for a healthy

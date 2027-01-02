@@ -117,31 +117,23 @@ export interface FeatureCapabilities {
 }
 
 export interface PlacementReport {
-  tier: 'systemd' | 'cgroup' | 'pid';
-  controllers: (keyof LandstripResourceLimits)[];
+  tier: 'systemd' | 'cgroup';
+  controllers: ('memory' | 'cpu' | 'pids')[];
 }
 
 export type ProbeReport = {
   supported: FeatureCapabilities;
   available: FeatureCapabilities;
-} & ({ ok: true; error?: never } | { ok: false; error: string }) &
-  (
-    | {
-        platform: 'linux';
-        shields: ShieldSelection<'linux'>;
-        placement: PlacementReport;
-      }
-    | {
-        platform: 'macos';
-        shields: ShieldSelection<'macos'>;
-        placement?: never;
-      }
-    | {
-        platform: 'windows';
-        shields: ShieldSelection<'windows'>;
-        placement?: never;
-      }
-  );
+} & (
+  | ({ platform: 'linux'; shields: ShieldSelection<'linux'> } & (
+      | { ok: true; error?: never; placement: PlacementReport }
+      | { ok: false; error: string; placement?: PlacementReport }
+    ))
+  | ({ placement?: never } & ({ ok: true; error?: never } | { ok: false; error: string }) & (
+      | { platform: 'macos'; shields: ShieldSelection<'macos'> }
+      | { platform: 'windows'; shields: ShieldSelection<'windows'> }
+    ))
+);
 
 export interface SandboxFilesystemConfig {
   denyRead: string[];

@@ -26,7 +26,7 @@ const filesystemTiers = new Set([
   'denyReadAlways',
   'denyWriteAlways',
 ]);
-const placementTiers = new Set(['systemd', 'cgroup', 'pid']);
+const placementTiers = new Set(['systemd', 'cgroup']);
 const controllers = new Set(['cpu', 'memory', 'pids']);
 
 function isRecord(value) {
@@ -157,14 +157,15 @@ function parseProbeReply(output) {
     throw new TypeError('Invalid Probe health or capabilities');
   }
   if (
-    platform === 'linux'
-      ? !isRecord(placement) ||
+    placement === undefined
+      ? platform === 'linux' && ok
+      : platform !== 'linux' ||
+        !isRecord(placement) ||
         Object.keys(placement).length !== 2 ||
         !placementTiers.has(placement.tier) ||
         !Array.isArray(placement.controllers) ||
         new Set(placement.controllers).size !== placement.controllers.length ||
         !placement.controllers.every((controller) => controllers.has(controller))
-      : placement !== undefined
   ) {
     throw new TypeError('Invalid Probe resource placement');
   }
