@@ -8,8 +8,7 @@ export type {
   ManagedJob,
   JobContext,
   RunJobOptions,
-  Launch,
-  JobLaunch,
+  JobStartRequest,
 } from './jobs.js';
 
 export type {
@@ -49,7 +48,12 @@ export interface LandstripNetworkPolicy {
   socksProxyPort?: number;
 }
 
+export interface LandstripLinuxPolicy {
+  limits?: Limits;
+}
+
 export interface LandstripDarwinPolicy {
+  limits?: Pick<Limits, 'timeoutMs' | 'graceMs'>;
   /**
    * Seatbelt log correlation tag: nonempty, without double quotes, backslashes,
    * ASCII controls or DEL; not null.
@@ -65,6 +69,7 @@ export interface LandstripDarwinPolicy {
 export type LandstripWindowsAppContainerMode = 'lpac' | 'standard';
 
 export interface LandstripWindowsPolicy {
+  limits?: Omit<Limits, 'graceMs'>;
   appContainerMode?: LandstripWindowsAppContainerMode;
   allowLoopback?: boolean;
   /**
@@ -75,23 +80,28 @@ export interface LandstripWindowsPolicy {
 }
 
 /** Requested per-run limits. Supported limits apply with or without shields. */
-export interface LandstripResourceLimits {
-  /** Bytes or a K, M, G or T suffix. On macOS, limits each process's data segment. */
+export interface Limits {
+  /** Positive bytes or a K, M, G or T suffix. */
   memory?: number | string;
-  /** CPUs' worth of time per second, from 0.001 to 1,048,576. Not enforced on macOS. */
+  /** CPUs' worth of time per second, from 0.001 to 1,048,576. */
   cpu?: number;
-  /** Concurrent processes (including threads on Linux). Not enforced on macOS. */
+  /** Concurrent processes, including threads on Linux. Maximum 4,294,967,295 on Windows. */
   pids?: number;
+  /** Positive wall-clock timeout in milliseconds. */
+  timeoutMs?: number;
+  /** Nonnegative grace period in milliseconds. */
+  graceMs?: number;
 }
 
 export interface LandstripPolicy {
   filesystem?: LandstripFilesystemPolicy;
   network?: LandstripNetworkPolicy;
-  macos?: LandstripDarwinPolicy;
+  linux?: LandstripLinuxPolicy;
+  apple?: LandstripDarwinPolicy;
   windows?: LandstripWindowsPolicy;
 }
 
-export type SandboxPlatform = 'linux' | 'macos' | 'windows';
+export type SandboxPlatform = 'linux' | 'apple' | 'windows';
 
 /** Shield names in activation order. A platform narrows the allowed lists. */
 export type Shields<P extends SandboxPlatform = SandboxPlatform> = {
@@ -100,7 +110,7 @@ export type Shields<P extends SandboxPlatform = SandboxPlatform> = {
     | readonly ['machine']
     | readonly ['container', 'machine']
     | readonly ['machine', 'container'];
-  macos: readonly ['seatbelt'];
+  apple: readonly ['seatbelt'];
   windows: readonly ['appcontainer'] | readonly ['restricted-user'];
 }[P];
 
@@ -130,7 +140,7 @@ export type ProbeReport = {
       | { ok: false; error: string; placement?: PlacementReport }
     ))
   | ({ placement?: never } & ({ ok: true; error?: never } | { ok: false; error: string }) & (
-      | { platform: 'macos'; shields: ShieldSelection<'macos'> }
+      | { platform: 'apple'; shields: ShieldSelection<'apple'> }
       | { platform: 'windows'; shields: ShieldSelection<'windows'> }
     ))
 );
@@ -159,30 +169,22 @@ export interface SandboxNetworkConfig {
   deniedDomains: string[];
 }
 
-export interface SandboxLinuxConfig {
+export interface SandboxLinuxConfig extends LandstripLinuxPolicy {
   shields: ShieldSelection<'linux'>;
 }
 
-export interface SandboxDarwinConfig {
-  shields?: ShieldSelection<'macos'>;
-  /**
-   * Seatbelt log correlation tag; same restrictions as
-   * LandstripDarwinPolicy.logTag.
-   */
-  logTag?: string;
+export interface SandboxDarwinConfig extends LandstripDarwinPolicy {
+  shields?: ShieldSelection<'apple'>;
   allowTrustd: boolean;
   allowMachLookup: string[];
   allowAppleEvents: boolean;
-  allowMetal?: boolean;
   allowPty: boolean;
 }
 
-export interface SandboxWindowsConfig {
+export interface SandboxWindowsConfig extends LandstripWindowsPolicy {
   shields: ShieldSelection<'windows'>;
   appContainerMode: LandstripWindowsAppContainerMode;
   allowLoopback: boolean;
-  /** See {@link LandstripWindowsPolicy.allowAdditiveGrants}. */
-  allowAdditiveGrants?: boolean;
 }
 
 export interface SandboxConfig {
@@ -190,7 +192,7 @@ export interface SandboxConfig {
   network: SandboxNetworkConfig;
   filesystem: SandboxFilesystemConfig;
   linux?: SandboxLinuxConfig;
-  macos?: SandboxDarwinConfig;
+  apple?: SandboxDarwinConfig;
   windows?: SandboxWindowsConfig;
 }
 
@@ -206,7 +208,7 @@ export interface SandboxConfigFile {
   network?: SandboxNetworkConfigFile;
   filesystem?: SandboxFilesystemConfigFile;
   linux?: SandboxLinuxConfigFile;
-  macos?: SandboxDarwinConfigFile;
+  apple?: SandboxDarwinConfigFile;
   windows?: SandboxWindowsConfigFile;
 }
 

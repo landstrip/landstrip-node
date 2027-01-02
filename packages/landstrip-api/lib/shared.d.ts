@@ -2,13 +2,11 @@
 
 import type {
   ProbeReport,
-  LandstripDarwinPolicy,
   LandstripFilesystemPolicy,
   LandstripNetworkPolicy,
   LandstripPathSelector,
   LandstripPolicy,
-  Launch,
-  LandstripWindowsPolicy,
+  Limits,
   ShieldSelection,
   SandboxConfig,
   SandboxConfigFile,
@@ -51,7 +49,7 @@ export type {
   FeatureCapabilities,
   LandstripDarwinPolicy,
   LandstripPathSelector,
-  Launch,
+  Limits,
   Shields,
   ShieldSelection,
   SandboxConfig,
@@ -133,8 +131,9 @@ export function allowsAllDomains(allowedDomains: readonly string[]): boolean;
 export interface BuildLandstripPolicyOptions {
   filesystem?: LandstripFilesystemPolicy | undefined;
   network?: LandstripNetworkPolicy | undefined;
-  macos?: LandstripDarwinPolicy | undefined;
-  windows?: LandstripWindowsPolicy | undefined;
+  linux?: SandboxConfigFile['linux'];
+  apple?: SandboxConfigFile['apple'];
+  windows?: SandboxConfigFile['windows'];
   baseDirectory?: string | undefined;
   httpProxyPort?: number | null | undefined;
   socksProxyPort?: number | null | undefined;
@@ -171,24 +170,25 @@ export function mergeArray<T = string>(
   override?: readonly T[],
 ): readonly T[];
 
-export function parseLaunch<Command extends 'run' | 'start'>(
-  value: unknown,
-  command: Command,
-): Launch<Command>;
+type PlatformSections = Pick<SandboxConfigFile, SandboxPlatform>;
 
-export function loadPluginLaunch(
-  globalPath: string,
-  projectPath?: string,
-): Launch<'run'>;
+/** Validate every platform and return the current host's normalized limits. */
+export function hostLimits(config: PlatformSections): Limits | undefined;
 
-export type LaunchInspection =
+/** Copy only platform sections, replacing host limits when supplied. */
+export function withHostLimits(
+  config: PlatformSections,
+  limits: Limits | undefined,
+): PlatformSections;
+
+export type LimitsInspection =
   | { rows: readonly (readonly [label: string, value: string])[] }
   | { error: string };
 
-export function inspectPluginLaunch(
+export function inspectPluginLimits(
   globalPath: string,
   projectPath?: string,
-): LaunchInspection;
+): LimitsInspection;
 
 export function parseSandboxConfig(
   value: unknown,
@@ -212,19 +212,19 @@ export function writeSandboxConfigFile(
 
 /** Omit the selection for the platform's default shield. Use [] for no shields. */
 export function sandboxShields<P extends SandboxPlatform>(
-  config: Pick<SandboxConfigFile, SandboxPlatform>,
+  config: PlatformSections,
   platform: P,
 ): ShieldSelection<P>;
 export function sandboxShields(
-  config: Pick<SandboxConfigFile, SandboxPlatform>,
-  platform: 'darwin' | 'macos',
-): ShieldSelection<'macos'>;
+  config: PlatformSections,
+  platform: 'darwin' | 'apple',
+): ShieldSelection<'apple'>;
 export function sandboxShields(
-  config: Pick<SandboxConfigFile, SandboxPlatform>,
+  config: PlatformSections,
   platform: 'win32' | 'windows',
 ): ShieldSelection<'windows'>;
 export function sandboxShields(
-  config: Pick<SandboxConfigFile, SandboxPlatform>,
+  config: PlatformSections,
   platform?: string,
 ): ShieldSelection;
 
@@ -241,10 +241,7 @@ type MergedSandboxConfig<T extends SandboxConfig> = SandboxConfig & {
   ]-?: Required<SandboxConfig>[K];
 };
 
-/**
- * Merges arrays and applies override scalar precedence, including individual
- * resource limits and macos.logTag.
- */
+/** Merge arrays, take the lower of each limit and override other scalars. */
 export function deepMergeSandboxConfig<T extends SandboxConfig = SandboxConfig>(
   base: T,
   overrides?: SandboxConfigFile,
@@ -423,7 +420,7 @@ export interface QuerySeatbeltDenialsOptions {
 }
 
 /**
- * Creates a valid per-run `macos.logTag`, preserving the supplied base tag
+ * Creates a valid per-run `apple.logTag`, preserving the supplied base tag
  * prefix.
  */
 export function createDarwinLogTag(prefix?: string, baseTag?: string): string;

@@ -30,6 +30,9 @@ const shields = sandboxShields({});
 const policy = buildLandstripPolicy({
   filesystem: { denyRead: ['~/.ssh'] },
   network: { allowNetwork: false },
+  linux: { limits: { memory: '2G', cpu: 0.5, pids: 64, timeoutMs: 30_000 } },
+  apple: { limits: { timeoutMs: 30_000, graceMs: 500 } },
+  windows: { limits: { memory: '2G', cpu: 0.5, pids: 64, timeoutMs: 30_000 } },
 });
 const { dir, path } = writeLandstripPolicyFile(policy);
 try {
@@ -46,31 +49,60 @@ disable shields. Pass one `--shield` per selection.
 
 - `linux.shields` defaults to `["container"]`. Linux also accepts `machine` or
   both shields in either order.
-- `macos.shields` defaults to `["seatbelt"]`. On Apple silicon, set
-  `macos.allowMetal` to `true` to let sandboxed commands use the GPU and Metal
+- `apple.shields` defaults to `["seatbelt"]`. On Apple silicon, set
+  `apple.allowMetal` to `true` to let sandboxed commands use the GPU and Metal
   shader compiler. Access is off by default.
 - `windows.shields` defaults to `["appcontainer"]`. For `["restricted-user"]`,
   see [Windows setup]. Grant read access to the executable and its dependencies.
 
-`buildLandstripPolicy()` sets access rules, not [resource limits].
+## Set limits
+
+Put [resource limits] under each platform in the policy file or `sandbox.json`.
+`buildLandstripPolicy()` validates every section, even on other hosts, and
+rejects top-level `limits`. Limits apply with or without shields.
+
+| Section          | Accepted fields                                 |
+| ---------------- | ----------------------------------------------- |
+| `linux.limits`   | `memory`, `cpu`, `pids`, `timeoutMs`, `graceMs` |
+| `windows.limits` | `memory`, `cpu`, `pids`, `timeoutMs`            |
+| `apple.limits`   | `timeoutMs`, `graceMs`                          |
+
+- `memory`: positive bytes or a string such as `'2G'`. The builder converts
+  `K`, `M`, `G` and `T` to bytes using powers of 1024.
+- `cpu`: 0.001 to 1,048,576 CPUs.
+- `pids`: positive process count, including threads on Linux. Windows accepts
+  at most 4,294,967,295.
+- `timeoutMs`: positive wall-clock timeout in milliseconds.
+- `graceMs`: nonnegative grace period in milliseconds.
+
+Except for `cpu`, values must be safe integers after conversion. The native
+`resolve` reply reports only the host's limits in a flat `limits` object.
+
+For plugins, [`/shared`] provides these helpers:
+
+- `readSandboxConfigFile()` returns normalized platform sections in `config`
+  and the original settings in `raw`. `deepMergeSandboxConfig()` keeps the
+  lower value of each limit independently for each platform.
+- `hostLimits(config)` returns the current host's limits or `undefined`.
+  `withHostLimits(config, limits)` copies only `linux`, `apple` and `windows`,
+  replacing the host's limits when `limits` is defined. Pass the result to
+  `buildLandstripPolicy()` alongside the filesystem and network rules.
+- `inspectPluginLimits(globalPath, projectPath?)` reads both files and returns
+  `{ rows }` with each host limit and its source, or `{ error }`.
 
 ## Manage jobs
 
 [`/jobs`](lib/jobs.d.ts) supports foreground (`runJob()`) and background
-(`startJob()`) jobs. Both take a [`Launch` object][launch settings] for
-execution, supervision and resource limits. The client converts memory sizes
-such as `'2G'` to a safe integer byte count.
+(`startJob()`) jobs. Pass the policy file as `-p PATH` or `request.policy`.
+For example, with `policy.json` in the current directory:
 
 ```js
 import { once } from 'node:events';
 import { runJob, startJob, waitJob } from '@landstrip/landstrip-api/jobs';
 
-const run = runJob(['run', '--', 'cksum', 'README.md'], {
+const run = runJob(['run', '-p', 'policy.json', '--', 'cksum', 'README.md'], {
+  cwd: process.cwd(),
   stdio: 'inherit',
-  launch: {
-    supervision: { timeoutMs: 30_000 },
-    resources: { memory: '2G', cpu: 0.5, pids: 64 },
-  },
 });
 const [code] = await once(run.child, 'close');
 if (code === 124 && (await run.get()).state === 'timedOut') {
@@ -80,7 +112,10 @@ if (code === 124 && (await run.get()).state === 'timedOut') {
 const job = await startJob({
   program: 'cksum',
   args: ['README.md'],
-  launch: { execution: { output: 'checksum.log' } },
+  policy: 'policy.json',
+  cwd: process.cwd(),
+  output: 'checksum.log',
+  owner: { mode: 'pid', pid: process.pid },
 });
 console.log(await waitJob(job.id));
 ```
@@ -93,10 +128,11 @@ ID, `run.child` for streams and events, and `run.get()` for the current record.
 confirm launcher exit. On timeout it rejects without killing the launcher.
 Concurrent calls share one attempt. Call again after failure or exit.
 
-By default, `runJob()` stops when Node exits (`{ mode: 'parent' }`). To keep
-it running, set `launch.supervision.owner` to `{ mode: 'detached' }`, the
-`startJob()` default. Use `{ mode: 'pid', pid }` to track a process, such as
-`{ mode: 'pid', pid: process.pid }` to tie a background job to Node.
+`cwd` sets the command's working directory. `runJob()` passes `cwd` and
+`owner` as `--cwd` and `--owner`. By default, the job stops when Node exits
+(`{ mode: 'parent' }`, foreground only). To keep it running, set `owner` to
+`{ mode: 'detached' }`, the `startJob()` default. Use `{ mode: 'pid', pid }`
+to track a specific process.
 
 On Linux, `runJob()` accepts `payloadEnv` to replace only the native or
 `container` command's environment. Use an absolute command path and pass
@@ -104,7 +140,8 @@ On Linux, `runJob()` accepts `payloadEnv` to replace only the native or
 separate descriptor and closes it before launch.
 
 `startJob(request, context)` accepts a [Jobs.Start request][Jobs] and returns a
-promise for the job record. Only `startJob()` accepts `launch.execution.output`.
+promise for the job record. Only `startJob()` accepts an `output` path.
+`request.cwd` applies to the command, not the service in `context`.
 
 `getJob(id)` reads a job record. `stopJob(id)` requests cancellation.
 `listJobs()` returns running jobs only, oldest first.
@@ -235,7 +272,6 @@ TCP access to that port on Linux, macOS, or Windows `restricted-user`.
 [launcher]: https://www.npmjs.com/package/@landstrip/landstrip
 [Windows setup]: https://landstrip.github.io/landstrip.1.html#Windows
 [resource limits]: https://landstrip.github.io/landstrip.1.html#Resource_limits
-[launch settings]: https://landstrip.github.io/landstrip.1.html#LAUNCH
 [Jobs]: https://landstrip.github.io/landstrip.1.html#Jobs
 [service options]: https://landstrip.github.io/landstrip.1.html#Service_options
 [output]: https://landstrip.github.io/landstrip.1.html#OUTPUT

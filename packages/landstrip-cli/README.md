@@ -19,8 +19,17 @@ npm installs the binary package for your platform. Linux AppImages require glibc
 npx landstrip run -- node --version
 ```
 
-This runs without a shield. See [usage] for jobs and policy examples, and
-[launch settings] for `--launch`.
+This runs without a shield. Use `--cwd DIR` to set the command's working
+directory and `--owner parent`, `--owner detached` or `--owner PID` to select
+its owner. Put limits under `linux`, `apple` or `windows` in the policy file
+passed with `-p`. For example, to stop a command after 30 seconds on Linux,
+set `{"linux":{"limits":{"timeoutMs":30000}}}` in `policy.json`:
+
+```sh
+npx landstrip run -p policy.json --cwd . --owner parent -- node --version
+```
+
+See [usage] for jobs and policy examples.
 
 ### Windows
 
@@ -72,7 +81,6 @@ The launcher uses [Apache-2.0][launcher license] and the native executable uses
 [LGPL-2.1-or-later][native license].
 
 [usage]: https://github.com/landstrip/landstrip#usage
-[launch settings]: https://landstrip.github.io/landstrip.1.html#LAUNCH
 [Windows shields]: https://landstrip.github.io/landstrip.1.html#Windows
 [policy input]: https://landstrip.github.io/landstrip.1.html#Policy_input
 [`parseCommandReply()`]:

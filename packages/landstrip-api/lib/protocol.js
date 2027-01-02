@@ -14,7 +14,7 @@ const probeFields = new Set([
 ]);
 const selections = new Map([
   ['linux', [['container'], ['machine'], ['container', 'machine'], ['machine', 'container'], []]],
-  ['macos', [['seatbelt'], []]],
+  ['apple', [['seatbelt'], []]],
   ['windows', [['appcontainer'], ['restricted-user'], []]],
 ]);
 const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });

@@ -9,14 +9,13 @@ const { setTimeout: delay } = require('node:timers/promises');
 const { exchange } = require('./client.js');
 const { binaryPath } = require('./index.js');
 const { isRecord, parseCommandReply, VarlinkError } = require('./protocol.js');
-const { parseLaunch } = require('./shared.js');
 
 const INTERFACE = 'io.github.landstrip.Jobs';
 const STOP_TIMEOUT_MS = 5_000;
 const MAX_PAYLOAD_ENV_BYTES = 1024 * 1024;
-const startFields = new Set(['program', 'args', 'shields', 'policy', 'launch']);
+const startFields = new Set(['program', 'args', 'shields', 'policy', 'cwd', 'output', 'owner']);
 const runFields = new Set([
-  'launch',
+  'owner',
   'cwd',
   'env',
   'uid',
@@ -145,11 +144,34 @@ function listJobs(context) {
   return call('List', {}, context);
 }
 
+function checkPath(key, path) {
+  if (path !== undefined && (!text(path) || !path)) {
+    throw new TypeError(`${key} must be a nonempty path`);
+  }
+}
+
+function parseOwner(owner, command) {
+  if (!isRecord(owner)) throw new TypeError('Expected an owner object');
+  const { mode } = owner;
+  for (const key of Object.keys(owner)) {
+    if (key !== 'mode' && !(mode === 'pid' && key === 'pid')) {
+      throw new TypeError(`Unknown field owner.${key}`);
+    }
+  }
+  if (mode === 'pid') {
+    const value = owner.pid;
+    if (!pid(value)) throw new RangeError('owner.pid must be a positive 32-bit integer');
+    return { mode, pid: value };
+  }
+  if (mode === 'detached' || (mode === 'parent' && command === 'run')) return { mode };
+  throw new TypeError(`Invalid owner.mode for ${command}`);
+}
+
 async function startJob(request, context) {
   if (!isRecord(request) || Object.keys(request).some((key) => !startFields.has(key))) {
     throw new TypeError('Expected a Landstrip job start request');
   }
-  const { program, args, shields, policy, launch } = request;
+  const { program, args, shields, policy, cwd, output, owner } = request;
   if (!text(program) || !program) throw new TypeError('Expected a nonempty program');
   for (const [key, values] of Object.entries({ args, shields })) {
     if (values === undefined) continue;
@@ -157,9 +179,9 @@ async function startJob(request, context) {
       throw new TypeError(`${key} must be an array of strings`);
     }
   }
-  if (policy !== undefined && (!text(policy) || !policy)) {
-    throw new TypeError('policy must be a nonempty path');
-  }
+  checkPath('policy', policy);
+  checkPath('cwd', cwd);
+  checkPath('output', output);
   return call(
     'Start',
     {
@@ -167,7 +189,9 @@ async function startJob(request, context) {
       args,
       shields,
       policy,
-      launch: launch === undefined ? undefined : parseLaunch(launch, 'start'),
+      cwd,
+      output,
+      owner: owner === undefined ? undefined : parseOwner(owner, 'start'),
     },
     context,
   );
@@ -183,11 +207,13 @@ function runJob(args, options = {}) {
   }
   const id = randomBytes(16).toString('hex');
   const flags = ['run', '--job-id', id];
-  if (options.launch !== undefined) {
-    const launch = parseLaunch(options.launch, 'run');
-    if (Object.keys(launch).length) flags.push('--launch', `json:${JSON.stringify(launch)}`);
+  const { cwd, owner, uid, gid, payloadEnv, windowsHide } = options;
+  checkPath('cwd', cwd);
+  if (cwd !== undefined) flags.push('--cwd', cwd);
+  if (owner !== undefined) {
+    const parsed = parseOwner(owner, 'run');
+    flags.push('--owner', parsed.mode === 'pid' ? String(parsed.pid) : parsed.mode);
   }
-  const { cwd, uid, gid, payloadEnv, windowsHide } = options;
   let { stdio } = options;
   let payload;
   let envFd;
@@ -225,7 +251,7 @@ function runJob(args, options = {}) {
     envFd = stdio.push('pipe') - 1;
     flags.push('--env-fd', String(envFd));
   }
-  const context = { cwd, uid, gid, env: { ...(options.env ?? process.env) } };
+  const context = { uid, gid, env: { ...(options.env ?? process.env) } };
   const child = spawn(binaryPath(), [...flags, ...args.slice(1)], {
     ...context,
     stdio,

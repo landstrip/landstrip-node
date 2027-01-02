@@ -583,13 +583,21 @@ function resolveFilesystemPolicy(filesystem, baseDirectory) {
 function validateDarwinLogTag(value) {
   if (typeof value !== 'string' || value.length === 0 || /["\\\x00-\x1f\x7f]/.test(value)) {
     throw new Error(
-      'macos.logTag must be a nonempty string without double quotes, backslashes, ASCII control characters or DEL',
+      'apple.logTag must be a nonempty string without double quotes, backslashes, ASCII control characters or DEL',
     );
   }
 }
 
+function applyAppleDefaults(apple) {
+  apple.allowTrustd ??= false;
+  apple.allowMachLookup ??= [];
+  apple.allowAppleEvents ??= false;
+  apple.allowPty ??= false;
+}
+
 function buildLandstripPolicy(options) {
-  const policy = {};
+  const policy = parsePlatformSections(options);
+  for (const section of Object.values(policy)) delete section.shields;
   if (options.network) {
     const net = {
       allowNetwork: Boolean(options.network.allowNetwork),
@@ -615,41 +623,22 @@ function buildLandstripPolicy(options) {
   if (options.filesystem) {
     policy.filesystem = resolveFilesystemPolicy(options.filesystem, options.baseDirectory);
   }
-  if ('resources' in options) throw new Error('Move policy resources to launch.resources');
-  if ('linux' in options) throw new Error('unknown policy field linux');
-  if (options.macos) {
-    policy.macos = {
-      allowTrustd: Boolean(options.macos.allowTrustd),
-      allowMachLookup: Array.isArray(options.macos.allowMachLookup)
-        ? [...options.macos.allowMachLookup]
-        : [],
-      allowAppleEvents: Boolean(options.macos.allowAppleEvents),
-      allowPty: Boolean(options.macos.allowPty),
-    };
-    if (options.macos.allowMetal !== undefined) {
-      validateBooleanFields(options.macos, ['allowMetal'], 'macos.');
-      policy.macos.allowMetal = options.macos.allowMetal;
-    }
-    if (options.macos.logTag !== undefined) {
-      validateDarwinLogTag(options.macos.logTag);
-      policy.macos.logTag = options.macos.logTag;
-    }
-  }
-  if (options.windows) {
-    policy.windows = {
-      appContainerMode: options.windows.appContainerMode ?? 'lpac',
-      allowLoopback: Boolean(options.windows.allowLoopback),
-    };
-    if (options.windows.allowAdditiveGrants) {
-      policy.windows.allowAdditiveGrants = true;
-    }
+  if (policy.apple) applyAppleDefaults(policy.apple);
+  if (policy.windows) {
+    policy.windows.appContainerMode ??= 'lpac';
+    policy.windows.allowLoopback ??= false;
+    if (!policy.windows.allowAdditiveGrants) delete policy.windows.allowAdditiveGrants;
   }
   return policy;
 }
 
 function serializeLandstripPolicy(policy) {
-  if ('resources' in policy) throw new Error('Move policy resources to launch.resources');
-  return JSON.stringify(policy, null, 2) + '\n';
+  const sections = parsePlatformSections(policy);
+  for (const [platform, section] of Object.entries(sections)) {
+    if (section.shields !== undefined) throw new Error(`Unknown policy field ${platform}.shields`);
+  }
+  const normalized = { ...policy, ...sections };
+  return JSON.stringify(normalized, null, 2) + '\n';
 }
 
 function writeLandstripPolicyFile(policy, prefix = 'landstrip-') {
@@ -678,17 +667,23 @@ function requireSandboxObject(value, label) {
   }
 }
 
-function checkLaunchFields(value, label, fields) {
-  requireSandboxObject(value, label);
-  for (const field of Object.keys(value)) {
-    if (!fields.includes(field)) throw new TypeError(`Unknown field ${label}.${field}`);
-  }
-}
+const limitFields = {
+  linux: ['timeoutMs', 'graceMs', 'memory', 'cpu', 'pids'],
+  apple: ['timeoutMs', 'graceMs'],
+  windows: ['timeoutMs', 'memory', 'cpu', 'pids'],
+};
 
-function parseResourceLimits(value) {
-  checkLaunchFields(value, 'resources', ['memory', 'cpu', 'pids']);
-  const { memory, cpu, pids } = value;
-  const resources = {};
+function parseLimits(platform, value) {
+  const label = `${platform}.limits`;
+  requireSandboxObject(value, label);
+  const fields = { ...value };
+  for (const field of Object.keys(fields)) {
+    if (!limitFields[platform].includes(field)) {
+      throw new TypeError(`Unknown field ${label}.${field}`);
+    }
+  }
+  const { memory, cpu, pids, timeoutMs, graceMs } = fields;
+  const limits = {};
   if (memory !== undefined) {
     const match =
       typeof memory === 'string' ? /^\+?0*([1-9][0-9]{0,19})([KMGT]?)$/.exec(memory) : null;
@@ -697,88 +692,60 @@ function parseResourceLimits(value) {
       : memory;
     if (!Number.isSafeInteger(bytes) || bytes <= 0) {
       throw new Error(
-        'resources.memory must be a positive safe byte count with or without a K, M, G or T suffix',
+        `${label}.memory must be a positive safe byte count with or without a K, M, G or T suffix`,
       );
     }
-    resources.memory = bytes;
+    limits.memory = bytes;
   }
   if (cpu !== undefined) {
     if (typeof cpu !== 'number' || !(cpu >= 0.001 && cpu <= 1_048_576)) {
-      throw new Error('resources.cpu must be a number between 0.001 and 1048576');
+      throw new Error(`${label}.cpu must be a number between 0.001 and 1048576`);
     }
-    resources.cpu = cpu;
+    limits.cpu = cpu;
   }
   if (pids !== undefined) {
     if (!Number.isSafeInteger(pids) || pids < 1) {
-      throw new Error('resources.pids must be a positive safe integer');
+      throw new Error(`${label}.pids must be a positive safe integer`);
     }
-    resources.pids = pids;
+    if (platform === 'windows' && pids > 0xffffffff) {
+      throw new RangeError(`${label}.pids must not exceed 4294967295`);
+    }
+    limits.pids = pids;
   }
-  return resources;
+  if (timeoutMs !== undefined) {
+    if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1) {
+      throw new RangeError(`${label}.timeoutMs must be a positive safe integer`);
+    }
+    limits.timeoutMs = timeoutMs;
+  }
+  if (graceMs !== undefined) {
+    if (!Number.isSafeInteger(graceMs) || graceMs < 0) {
+      throw new RangeError(`${label}.graceMs must be a non-negative safe integer`);
+    }
+    limits.graceMs = graceMs;
+  }
+  return limits;
 }
 
-function parseLaunch(value, command) {
-  if (command !== 'run' && command !== 'start') throw new TypeError('Expected run or start');
-  checkLaunchFields(value, 'launch', ['execution', 'supervision', 'resources']);
-  const { execution, supervision, resources } = value;
-  const launch = {};
-  if (execution !== undefined) {
-    checkLaunchFields(execution, 'execution', command === 'start' ? ['cwd', 'output'] : ['cwd']);
-    launch.execution = {};
-    for (const [key, path] of Object.entries(execution)) {
-      if (path === undefined) continue;
-      if (typeof path !== 'string' || !path || path.includes('\0')) {
-        throw new TypeError(`execution.${key} must be a nonempty path`);
-      }
-      launch.execution[key] = path;
-    }
+function mergeLimits(base, overrides) {
+  const limits = { ...base };
+  for (const [key, value] of Object.entries(overrides)) {
+    if (limits[key] === undefined || value < limits[key]) limits[key] = value;
   }
-  if (supervision !== undefined) {
-    checkLaunchFields(supervision, 'supervision', ['owner', 'timeoutMs', 'graceMs']);
-    const { owner, timeoutMs, graceMs } = supervision;
-    launch.supervision = {};
-    if (owner !== undefined) {
-      checkLaunchFields(
-        owner,
-        'supervision.owner',
-        owner?.mode === 'pid' ? ['mode', 'pid'] : ['mode'],
-      );
-      const { mode, pid } = owner;
-      if (mode === 'pid') {
-        if (!Number.isInteger(pid) || pid <= 0 || pid > 0xffffffff) {
-          throw new RangeError('supervision.owner.pid must be a positive 32-bit integer');
-        }
-        launch.supervision.owner = { mode, pid };
-      } else if (mode === 'detached' || (mode === 'parent' && command === 'run')) {
-        launch.supervision.owner = { mode };
-      } else {
-        throw new TypeError(`Invalid supervision.owner.mode for ${command}`);
-      }
-    }
-    if (timeoutMs !== undefined) {
-      if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1) {
-        throw new RangeError('supervision.timeoutMs must be a positive integer');
-      }
-      launch.supervision.timeoutMs = timeoutMs;
-    }
-    if (graceMs !== undefined) {
-      if (!Number.isSafeInteger(graceMs) || graceMs < 0) {
-        throw new RangeError('supervision.graceMs must be a non-negative integer');
-      }
-      launch.supervision.graceMs = graceMs;
-    }
-  }
-  if (resources !== undefined) launch.resources = parseResourceLimits(resources);
-  return launch;
+  return limits;
 }
 
-function readRegularJsonFile(path, { label, maxBytes, limitLabel, decode }) {
+const MAX_SANDBOX_CONFIG_BYTES = 1024 * 1024;
+
+function readSandboxJson(path) {
   const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
   try {
     const stat = fstatSync(fd);
     if (!stat.isFile()) throw new Error('Expected a regular file');
     const size = stat.size;
-    if (size > maxBytes) throw new RangeError(`${label} document exceeds ${limitLabel}`);
+    if (size > MAX_SANDBOX_CONFIG_BYTES) {
+      throw new RangeError('Sandbox config document exceeds 1 MiB');
+    }
     // Read one extra byte to detect growth after fstat.
     const bytes = Buffer.alloc(size + 1);
     let offset = 0;
@@ -787,64 +754,31 @@ function readRegularJsonFile(path, { label, maxBytes, limitLabel, decode }) {
       if (!count) break;
       offset += count;
     }
-    if (offset !== size) throw new Error(`${label} file changed while reading`);
-    return JSON.parse(decode(bytes.subarray(0, offset)));
+    if (offset !== size) throw new Error('Sandbox config file changed while reading');
+    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, offset)));
   } finally {
     closeSync(fd);
   }
 }
 
-function resolvePluginLaunch(globalPath, projectPath, sources) {
-  const launch = {};
-  for (const [scope, path] of [
-    ['Global', globalPath],
-    ['Project', projectPath],
-  ]) {
-    if (path === undefined || !lstatSync(path, { throwIfNoEntry: false })) continue;
+function inspectPluginLimits(globalPath, projectPath) {
+  const platform = sandboxPlatform();
+  const readLimits = (path) => {
+    if (path === undefined) return {};
     try {
-      const value = readRegularJsonFile(path, {
-        label: 'Launch',
-        maxBytes: 64 * 1024,
-        limitLabel: '64 KiB',
-        decode: (bytes) => new TextDecoder('utf-8', { fatal: true }).decode(bytes),
-      });
-      checkLaunchFields(value, 'launch', ['resources', 'supervision']);
-      if (value.supervision !== undefined) {
-        checkLaunchFields(value.supervision, 'supervision', ['timeoutMs', 'graceMs']);
-      }
-      const config = parseLaunch(value, 'run');
-      for (const [section, fields] of Object.entries(config)) {
-        const limits = (launch[section] ??= {});
-        for (const [key, limit] of Object.entries(fields)) {
-          if (limits[key] === undefined || limit < limits[key]) {
-            limits[key] = limit;
-            if (sources) sources[key] = scope;
-          } else if (sources && limit === limits[key]) {
-            sources[key] = 'Global + Project';
-          }
-        }
-      }
+      return readSandboxConfigFile(path).config[platform]?.limits ?? {};
     } catch (error) {
       throw new Error(`${path}: ${error.message}`, { cause: error });
     }
-  }
-  return launch;
-}
-
-function loadPluginLaunch(globalPath, projectPath) {
-  return resolvePluginLaunch(globalPath, projectPath);
-}
-
-function inspectPluginLaunch(globalPath, projectPath) {
-  const sources = {};
-  let launch;
+  };
+  let globalLimits, projectLimits;
   try {
-    launch = resolvePluginLaunch(globalPath, projectPath, sources);
+    globalLimits = readLimits(globalPath);
+    projectLimits = readLimits(projectPath);
   } catch (error) {
     return { error: stripVTControlCharacters(error.message).replace(/\s+/g, ' ') };
   }
-  const { supervision = {}, resources = {} } = launch;
-  const platform = sandboxPlatform();
+  const limits = mergeLimits(globalLimits, projectLimits);
   const duration = (ms) => (ms % 1000 === 0 ? `${ms / 1000} s` : `${ms} ms`);
   const memory = (bytes) => {
     const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
@@ -855,27 +789,26 @@ function inspectPluginLaunch(globalPath, projectPath) {
     }
     return `${bytes} ${units[i]}`;
   };
-  const windowsProcessLimit = 0xffffffff;
-  const processes = (count) =>
-    platform === 'windows' && count > windowsProcessLimit
-      ? `${count} (capped at ${windowsProcessLimit})`
-      : String(count);
-  const limit = (key, value, format = String, unsupported = false) => {
-    if (value === undefined) return 'Not set';
-    return `${format(value)} · ${sources[key]}${unsupported ? ' · Unsupported' : ''}`;
+  const fields = {
+    timeoutMs: ['Timeout', duration],
+    graceMs: ['Grace period', duration],
+    memory: ['Memory', memory],
+    cpu: ['CPU', String],
+    pids: ['Processes', String],
   };
-  return {
-    rows: [
-      ['Timeout', limit('timeoutMs', supervision.timeoutMs, duration)],
-      ['Grace period', limit('graceMs', supervision.graceMs, duration)],
-      ['Memory', limit('memory', resources.memory, memory)],
-      ['CPU', limit('cpu', resources.cpu, String, platform === 'macos')],
-      ['Processes', limit('pids', resources.pids, processes, platform === 'macos')],
-    ],
-  };
+  const rows = limitFields[platform].map((key) => {
+    const [label, format] = fields[key];
+    const value = limits[key];
+    if (value === undefined) return [label, 'Not set'];
+    const sources = [];
+    if (globalLimits[key] === value) sources.push('Global');
+    if (projectLimits[key] === value) sources.push('Project');
+    return [label, `${format(value)} · ${sources.join(' + ')}`];
+  });
+  return { rows };
 }
 
-function validateBooleanFields(value, fields, prefix = '') {
+function validateBooleanFields(value, fields, prefix) {
   for (const field of fields) {
     if (value[field] !== undefined && typeof value[field] !== 'boolean') {
       throw new Error(`${prefix}${field} must be a boolean`);
@@ -883,7 +816,7 @@ function validateBooleanFields(value, fields, prefix = '') {
   }
 }
 
-function validateStringArrayFields(value, fields, prefix = '') {
+function validateStringArrayFields(value, fields, prefix) {
   for (const field of fields) {
     const entry = value[field];
     if (entry === undefined) continue;
@@ -917,24 +850,74 @@ function mergeArray(base, override) {
   return result;
 }
 
-function rejectLaunchSettings(value) {
-  for (const field of ['resources', 'supervision', 'execution', 'launch']) {
-    if (field in value) throw new Error(`Move ${field} from sandbox.json to launch.json`);
+function copySandboxFields(target, source, fields) {
+  for (const field of fields) {
+    const value = source[field];
+    if (value !== undefined) target[field] = Array.isArray(value) ? [...value] : value;
   }
 }
 
-function copySandboxFields(config, value, section, fields, copyField) {
-  for (const field of fields) {
-    if (value[section][field] === undefined) continue;
-    config[section][field] = copyField ? copyField(field) : value[section][field];
+function parsePlatformSections(value, { plugin = false } = {}) {
+  requireSandboxObject(value, 'sandbox config');
+  const legacy = ['macos', 'limits', 'resources', 'supervision', 'execution', 'launch'];
+  for (const field of [...legacy, ...limitFields.linux]) {
+    if (field in value) throw new Error(`Unknown field ${field}`);
   }
+  const config = {};
+  for (const platform of Object.keys(limitFields)) {
+    const section = value[platform];
+    if (section === undefined) continue;
+    requireSandboxObject(section, platform);
+    const parsed = {};
+    if (section.shields !== undefined) parsed.shields = validateShields(platform, section.shields);
+    if (section.limits !== undefined) parsed.limits = parseLimits(platform, section.limits);
+    config[platform] = parsed;
+  }
+  if (config.apple) {
+    const booleanFields = ['allowTrustd', 'allowAppleEvents', 'allowMetal', 'allowPty'];
+    validateBooleanFields(value.apple, booleanFields, 'apple.');
+    validateStringArrayFields(value.apple, ['allowMachLookup'], 'apple.');
+    copySandboxFields(config.apple, value.apple, [...booleanFields, 'allowMachLookup']);
+    if (value.apple.logTag !== undefined) {
+      validateDarwinLogTag(value.apple.logTag);
+      config.apple.logTag = value.apple.logTag;
+    }
+  }
+  if (config.windows) {
+    const { appContainerMode } = value.windows;
+    if (appContainerMode !== undefined && !['standard', 'lpac'].includes(appContainerMode)) {
+      throw new Error('windows.appContainerMode must be lpac or standard');
+    }
+    const booleanFields = ['allowLoopback', 'allowAdditiveGrants'];
+    validateBooleanFields(value.windows, booleanFields, 'windows.');
+    copySandboxFields(config.windows, value.windows, ['appContainerMode', ...booleanFields]);
+  }
+  for (const platform of Object.keys(config)) {
+    for (const field of Object.keys(value[platform])) {
+      if (plugin && !limitFields.linux.includes(field)) continue;
+      if (value[platform][field] !== undefined && !Object.hasOwn(config[platform], field)) {
+        throw new TypeError(`Unknown field ${platform}.${field}`);
+      }
+    }
+  }
+  return config;
+}
+
+function hostLimits(config) {
+  return parsePlatformSections(config)[sandboxPlatform()]?.limits;
+}
+
+function withHostLimits(config, limits) {
+  const sections = parsePlatformSections(config);
+  if (limits !== undefined) {
+    const platform = sandboxPlatform();
+    (sections[platform] ??= {}).limits = parseLimits(platform, limits);
+  }
+  return sections;
 }
 
 function parseSandboxConfig(value, onUnknownField) {
-  requireSandboxObject(value, 'sandbox config');
-  rejectLaunchSettings(value);
-
-  const config = {};
+  const config = parsePlatformSections(value, { plugin: true });
 
   if (value.shell !== undefined) {
     requireSandboxObject(value.shell, 'shell');
@@ -956,56 +939,14 @@ function parseSandboxConfig(value, onUnknownField) {
     validateBooleanFields(value.network, booleanFields, 'network.');
     validateStringArrayFields(value.network, arrayFields, 'network.');
     config.network = {};
-    copySandboxFields(config, value, 'network', booleanFields);
-    copySandboxFields(config, value, 'network', arrayFields, (field) => [...value.network[field]]);
+    copySandboxFields(config.network, value.network, [...booleanFields, ...arrayFields]);
   }
 
   if (value.filesystem !== undefined) {
     requireSandboxObject(value.filesystem, 'filesystem');
     validateStringArrayFields(value.filesystem, filesystemFields, 'filesystem.');
     config.filesystem = {};
-    copySandboxFields(config, value, 'filesystem', filesystemFields, (field) => [
-      ...value.filesystem[field],
-    ]);
-  }
-
-  if (value.linux !== undefined) {
-    requireSandboxObject(value.linux, 'linux');
-    const { shields } = value.linux;
-    config.linux = shields === undefined ? {} : { shields: validateShields('linux', shields) };
-  }
-  if (value.macos !== undefined) {
-    requireSandboxObject(value.macos, 'macos');
-    const booleanFields = ['allowTrustd', 'allowAppleEvents', 'allowMetal', 'allowPty'];
-    validateBooleanFields(value.macos, booleanFields, 'macos.');
-    validateStringArrayFields(value.macos, ['allowMachLookup'], 'macos.');
-    config.macos = {};
-    if (value.macos.shields !== undefined) {
-      config.macos.shields = validateShields('macos', value.macos.shields);
-    }
-    copySandboxFields(config, value, 'macos', [...booleanFields, 'allowMachLookup'], (field) =>
-      field === 'allowMachLookup' ? [...value.macos.allowMachLookup] : value.macos[field],
-    );
-    if (value.macos.logTag !== undefined) {
-      validateDarwinLogTag(value.macos.logTag);
-      config.macos.logTag = value.macos.logTag;
-    }
-  }
-
-  if (value.windows !== undefined) {
-    requireSandboxObject(value.windows, 'windows');
-    const { shields } = value.windows;
-    if (
-      value.windows.appContainerMode !== undefined &&
-      value.windows.appContainerMode !== 'standard' &&
-      value.windows.appContainerMode !== 'lpac'
-    ) {
-      throw new Error('windows.appContainerMode must be lpac or standard');
-    }
-    const booleanFields = ['allowLoopback', 'allowAdditiveGrants'];
-    validateBooleanFields(value.windows, booleanFields, 'windows.');
-    config.windows = shields === undefined ? {} : { shields: validateShields('windows', shields) };
-    copySandboxFields(config, value, 'windows', ['appContainerMode', ...booleanFields]);
+    copySandboxFields(config.filesystem, value.filesystem, filesystemFields);
   }
 
   if (onUnknownField) {
@@ -1022,16 +963,8 @@ function parseSandboxConfig(value, onUnknownField) {
   return config;
 }
 
-const MAX_SANDBOX_CONFIG_BYTES = 1024 * 1024;
 function readSandboxConfigFile(filePath, onUnknownField) {
-  const raw = lstatSync(filePath, { throwIfNoEntry: false })
-    ? readRegularJsonFile(filePath, {
-        label: 'Sandbox config',
-        maxBytes: MAX_SANDBOX_CONFIG_BYTES,
-        limitLabel: '1 MiB',
-        decode: (bytes) => new TextDecoder('utf-8', { fatal: true }).decode(bytes),
-      })
-    : {};
+  const raw = lstatSync(filePath, { throwIfNoEntry: false }) ? readSandboxJson(filePath) : {};
   return { raw, config: parseSandboxConfig(raw, onUnknownField) };
 }
 
@@ -1051,7 +984,7 @@ function sandboxConfigWriteTarget(filePath) {
 }
 
 function writeSandboxConfigFile(filePath, config) {
-  rejectLaunchSettings(config);
+  parsePlatformSections(config, { plugin: true });
   const contents = JSON.stringify(config, null, 2) + '\n';
   if (Buffer.byteLength(contents) > MAX_SANDBOX_CONFIG_BYTES) {
     throw new RangeError('Sandbox config would exceed 1 MiB');
@@ -1089,11 +1022,11 @@ function writeSandboxConfigFile(filePath, config) {
 function sandboxPlatform(platform = process.platform) {
   switch (platform) {
     case 'darwin':
-      return 'macos';
+      return 'apple';
     case 'win32':
       return 'windows';
     case 'linux':
-    case 'macos':
+    case 'apple':
     case 'windows':
       return platform;
     default:
@@ -1103,7 +1036,7 @@ function sandboxPlatform(platform = process.platform) {
 
 function sandboxShields(config, platform) {
   const os = sandboxPlatform(platform);
-  return resolveShields(os, config[os]?.shields);
+  return resolveShields(os, parsePlatformSections(config)[os]?.shields);
 }
 
 function networkMode(config, shields) {
@@ -1112,16 +1045,10 @@ function networkMode(config, shields) {
 }
 
 function deepMergeSandboxConfig(base, overrides) {
-  rejectLaunchSettings(base);
-  if (!overrides) return { ...base };
-  rejectLaunchSettings(overrides);
-
-  const shell = overrides.shell;
-  const network = overrides.network;
-  const filesystem = overrides.filesystem;
-  const linux = overrides.linux;
-  const macos = overrides.macos;
-  const windows = overrides.windows;
+  const platforms = parsePlatformSections(base);
+  if (overrides === undefined) return { ...base, ...platforms };
+  const changes = parsePlatformSections(overrides);
+  const { shell, network, filesystem } = overrides;
 
   const result = {
     network: {
@@ -1147,38 +1074,25 @@ function deepMergeSandboxConfig(base, overrides) {
     };
   }
 
-  if (base.linux !== undefined || linux !== undefined) {
-    result.linux = {
-      shields: resolveShields('linux', linux?.shields ?? base.linux?.shields),
-    };
-  }
-  if (base.macos !== undefined || macos !== undefined) {
-    result.macos = {
-      allowTrustd: macos?.allowTrustd ?? base.macos?.allowTrustd ?? false,
-      allowMachLookup: mergeArray(base.macos?.allowMachLookup ?? [], macos?.allowMachLookup),
-      allowAppleEvents: macos?.allowAppleEvents ?? base.macos?.allowAppleEvents ?? false,
-      allowPty: macos?.allowPty ?? base.macos?.allowPty ?? false,
-    };
-    const allowMetal = macos?.allowMetal ?? base.macos?.allowMetal;
-    if (allowMetal !== undefined) result.macos.allowMetal = allowMetal;
-    const shields = macos?.shields ?? base.macos?.shields;
-    if (shields !== undefined) result.macos.shields = validateShields('macos', shields);
-    const logTag = macos?.logTag ?? base.macos?.logTag;
-    if (logTag !== undefined) {
-      result.macos.logTag = logTag;
+  for (const platform of Object.keys(limitFields)) {
+    const original = platforms[platform];
+    const override = changes[platform];
+    if (!original && !override) continue;
+    const section = { ...original, ...override };
+    if (original?.limits && override?.limits) {
+      section.limits = mergeLimits(original.limits, override.limits);
     }
-  }
-
-  if (base.windows !== undefined || windows !== undefined) {
-    result.windows = {
-      shields: resolveShields('windows', windows?.shields ?? base.windows?.shields),
-      appContainerMode: windows?.appContainerMode ?? base.windows?.appContainerMode ?? 'standard',
-      allowLoopback: windows?.allowLoopback ?? base.windows?.allowLoopback ?? false,
-    };
-    const allowAdditiveGrants = windows?.allowAdditiveGrants ?? base.windows?.allowAdditiveGrants;
-    if (allowAdditiveGrants !== undefined) {
-      result.windows.allowAdditiveGrants = allowAdditiveGrants;
+    if (platform === 'apple') {
+      section.allowMachLookup = mergeArray(original?.allowMachLookup ?? [], override?.allowMachLookup);
+      applyAppleDefaults(section);
+    } else {
+      section.shields ??= resolveShields(platform);
+      if (platform === 'windows') {
+        section.appContainerMode ??= 'standard';
+        section.allowLoopback ??= false;
+      }
     }
+    result[platform] = section;
   }
 
   return result;
@@ -1948,9 +1862,9 @@ module.exports = {
   writeLandstripPolicyFile,
   mergeArray,
   parseSandboxConfig,
-  parseLaunch,
-  loadPluginLaunch,
-  inspectPluginLaunch,
+  hostLimits,
+  withHostLimits,
+  inspectPluginLimits,
   readSandboxConfigFile,
   writeSandboxConfigFile,
   sandboxPlatform,
