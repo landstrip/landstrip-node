@@ -259,6 +259,11 @@ bytes for the next reply.
 
 ## Filter HTTP traffic
 
+For native filtering, pass `network.allowedDomains` or `network.deniedDomains`
+to `buildLandstripPolicy()`. Do not combine domain lists with unrestricted
+networking, local binding or external proxy ports. If you supply an HTTP
+or SOCKS proxy port, configure domain rules in that proxy.
+
 `startFilterProxy()` from [`/proxy`] starts a local HTTP proxy. Configure the
 allowed domains, methods, authentication, header substitutions, and upstream
 routes. Direct the program to the proxy. Use `network.httpProxyPort` to limit

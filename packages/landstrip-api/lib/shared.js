@@ -618,7 +618,7 @@ function buildLandstripPolicy(options) {
       const port = options[key] !== undefined ? options[key] : options.network[key];
       if (port != null) net[key] = port;
     }
-    policy.network = net;
+    policy.network = withDomainLists(net, options.network);
   }
   if (options.filesystem) {
     policy.filesystem = resolveFilesystemPolicy(options.filesystem, options.baseDirectory);
@@ -632,12 +632,31 @@ function buildLandstripPolicy(options) {
   return policy;
 }
 
+const domainFields = ['allowedDomains', 'deniedDomains'];
+
+function withDomainLists(net, source = net) {
+  if (
+    domainFields.some((key) => source[key] !== undefined) &&
+    (net.allowNetwork || net.allowLocalBinding || net.httpProxyPort != null || net.socksProxyPort != null)
+  ) {
+    throw new Error(
+      'Domain rules cannot be combined with unrestricted networking, local binding or external proxy ports',
+    );
+  }
+  validateStringArrayFields(source, domainFields, 'network.');
+  for (const key of domainFields) {
+    if (Object.hasOwn(source, key) && source[key] !== undefined) net[key] = [...source[key]];
+  }
+  return net;
+}
+
 function serializeLandstripPolicy(policy) {
   const sections = parsePlatformSections(policy);
   for (const [platform, section] of Object.entries(sections)) {
     if (section.shields !== undefined) throw new Error(`Unknown policy field ${platform}.shields`);
   }
   const normalized = { ...policy, ...sections };
+  if (policy.network) normalized.network = withDomainLists({ ...policy.network });
   return JSON.stringify(normalized, null, 2) + '\n';
 }
 
@@ -935,7 +954,7 @@ function parseSandboxConfig(value, onUnknownField) {
   if (value.network !== undefined) {
     requireSandboxObject(value.network, 'network');
     const booleanFields = ['allowNetwork', 'allowLocalBinding', 'allowAllUnixSockets'];
-    const arrayFields = ['allowUnixSockets', 'allowedDomains', 'deniedDomains'];
+    const arrayFields = ['allowUnixSockets', ...domainFields];
     validateBooleanFields(value.network, booleanFields, 'network.');
     validateStringArrayFields(value.network, arrayFields, 'network.');
     config.network = {};

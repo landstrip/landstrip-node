@@ -42,6 +42,8 @@ export interface LandstripNetworkPolicy {
   allowLocalBinding?: boolean;
   allowAllUnixSockets?: boolean;
   allowUnixSockets?: LandstripPathSelector[];
+  allowedDomains?: string[];
+  deniedDomains?: string[];
   /** Linux: replace the detected service manager socket paths. */
   supervisorSockets?: LandstripPathSelector[];
   httpProxyPort?: number;
